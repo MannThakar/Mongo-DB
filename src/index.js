@@ -3,16 +3,12 @@ const app = express();
 const jwt = require("jsonwebtoken");
 const { config } = require("./config/index");
 const { authenticateUser } = require("./middleware/auth/index");
+const { connectDB } = require('./database/index')
+const { userModel, todoModel } = require('./model/index');
 
 app.use(express.json());
 
-let TID = 1;
-let UID = 1;
-
-const USERS = [];
-const TODOS = [];
-
-app.post("/sign-up", (req, res) => {
+app.post("/sign-up", async (req, res) => {
   const { username, email, password } = req.body ?? {};
 
   if (!username || !email || !password) {
@@ -22,7 +18,9 @@ app.post("/sign-up", (req, res) => {
     });
   }
 
-  const isUserExist = USERS?.find((user) => user.email === email);
+  const isUserExist = await userModel.findOne({
+    email
+  })
 
   if (isUserExist) {
     return res.status(401).send({
@@ -31,20 +29,28 @@ app.post("/sign-up", (req, res) => {
     });
   }
 
-  USERS.push({
-    uid: UID++,
+
+  const isCreated = await userModel.create({
     username,
     email,
     password,
-  });
+  })
+
+
+  if (!isCreated) {
+    return res.status(500).send({
+      status: 500,
+      data: 'Something went wrong!!',
+    });
+  }
 
   return res.status(201).send({
     status: 201,
-    data: USERS,
+    data: 'User created successfully',
   });
 });
 
-app.post("/sign-in", (req, res) => {
+app.post("/sign-in", async (req, res) => {
   const { email, password } = req.body ?? {};
 
   if (!email || !password) {
@@ -54,9 +60,10 @@ app.post("/sign-in", (req, res) => {
     });
   }
 
-  const isUserExist = USERS?.find(
-    (user) => user.email === email && user.password === password,
-  );
+  const isUserExist = await userModel.findOne({
+    email,
+    password
+  })
 
   if (!isUserExist) {
     return res.status(401).send({
@@ -65,9 +72,16 @@ app.post("/sign-in", (req, res) => {
     });
   }
 
-  const accessToken = jwt.sign({ id: isUserExist?.uid }, config.SALT, {
+  const accessToken = jwt.sign({ id: isUserExist?._id }, config.SALT, {
     expiresIn: "7d",
   });
+
+  if (!accessToken) {
+    return res.status(500).send({
+      status: 500,
+      data: 'Something went wrong!!',
+    });
+  }
 
   return res.status(200).send({
     status: 200,
@@ -75,7 +89,7 @@ app.post("/sign-in", (req, res) => {
   });
 });
 
-app.post("/todos", authenticateUser, (req, res) => {
+app.post("/todos", authenticateUser, async (req, res) => {
   const { id } = req ?? "";
   const { title, description, isCompleted = false } = req.body ?? "";
 
@@ -86,31 +100,41 @@ app.post("/todos", authenticateUser, (req, res) => {
     });
   }
 
-  TODOS.push({
-    tid: TID++,
+
+  const isTodoCreated = await todoModel.create({
     title,
     description,
     isCompleted,
-    id,
-  });
+    uid: id
+  })
+
+  if (!isTodoCreated) {
+    return res.status(500).send({
+      status: 500,
+      data: 'Something went wrong!!',
+    });
+  }
 
   res.status(201).send({
     status: 201,
-    data: "Todo added successfully",
+    data: isTodoCreated,
   });
 });
 
-app.get("/todos", authenticateUser, (req, res) => {
+app.get("/todos", authenticateUser, async (req, res) => {
   const { id } = req ?? "";
 
-  const filteredTodo = TODOS?.filter((todo) => todo?.id === id);
+  const todos = await todoModel?.find({
+    uid: id
+  })
 
   return res.status(200).send({
     status: 200,
-    data: filteredTodo,
+    data: todos,
   });
 });
 
 app.listen(config?.PORT, () => {
   console.log("Server is running on", config.PORT);
+  connectDB();
 });
